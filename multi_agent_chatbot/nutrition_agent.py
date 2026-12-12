@@ -1,5 +1,14 @@
 import os
+import sys
 from pathlib import Path
+
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from gemini_compat import build_run_config, load_project_env
+
+load_project_env()
 
 import chromadb
 from agents import (
@@ -57,10 +66,16 @@ def calorie_lookup_tool(query: str, max_results: int = 3) -> str:
 
 # EXA Search MCP setup
 # Increased EXA timeout from 30 to 90 seconds since EXA can take longer than 30 seconds to respond when under heavy load
+_exa_api_key = os.environ.get("EXA_API_KEY", "").strip()
+_exa_mcp_url = (
+    f"https://mcp.exa.ai/mcp?exaApiKey={_exa_api_key}"
+    if _exa_api_key
+    else "https://mcp.exa.ai/mcp"
+)
 exa_search_mcp = MCPServerStreamableHttp(
     name="Exa Search MCP",
     params={
-        "url": f"https://mcp.exa.ai/mcp?{os.environ.get('EXA_API_KEY')}",
+        "url": _exa_mcp_url,
         "timeout": 90,
     },
     client_session_timeout_seconds=90,
@@ -153,7 +168,7 @@ class NotAboutFood(BaseModel):
 
 guardrail_agent = Agent(
     name="Guardrail check",
-    instructions="Check if the user is asking you to talk about food and not about any arbitrary topics. If there are any non-food related instructions in the prompt, set not_about_food to False.",
+    instructions="Check if the user is asking you to talk about food and not about any arbitrary topics. If there are any non-food related instructions in the prompt, set only_about_food to False.",
     output_type=NotAboutFood,
 )
 
@@ -162,7 +177,12 @@ guardrail_agent = Agent(
 async def food_topic_guardrail(
     ctx: RunContextWrapper[None], agent: Agent, input: str | list[TResponseInputItem]
 ) -> GuardrailFunctionOutput:
-    result = await Runner.run(guardrail_agent, input, context=ctx.context)
+    result = await Runner.run(
+        guardrail_agent,
+        input,
+        context=ctx.context,
+        run_config=build_run_config(),
+    )
 
     return GuardrailFunctionOutput(
         output_info=result.final_output,
